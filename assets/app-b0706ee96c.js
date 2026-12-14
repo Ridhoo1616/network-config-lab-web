@@ -11179,7 +11179,177 @@ dec/13 19:05:33 dhcp,warning dhcp-vlan20 failed to give out IP address: pool &lt
 </pre>
 <p>Batasi aturan log sesempit mungkin. Mencatat semua paket di chain forward akan memenuhi buffer dan membebani CPU.</p>
 <h3>Jangan biarkan debug menyala di produksi</h3>
-<p>Log debug sangat rinci dan berguna untuk menganalisis satu masalah, tetapi volumenya besar. Debug PPPoE di BRAS dengan ribuan pelanggan dapat menaikkan CPU, memenuhi buffer dalam hitungan detik, dan membanjiri server syslog. Nyalakan debug hanya untuk waktu singkat, batasi ke satu topik atau satu interface, catat waktu mulainya, lalu matikan setelah data terkumpul.</p>`,poin:["Log dipakai NOC untuk analisis gangguan, deteksi keamanan, dan audit perubahan konfigurasi.","Severity syslog 0 sampai 7: emergency, alert, critical, error, warning, notice, informational, debug; angka kecil lebih parah.","Facility local0 sampai local7 memisahkan sumber log; PRI = facility x 8 + severity.","Syslog bawaan memakai UDP 514; kirim log ke remote server agar tidak hilang saat reboot atau tertimpa.","Semua perangkat wajib NTP ke server yang sama agar urutan kejadian antar perangkat benar.",'MikroTik: /log print where topics~"pppoe", /system logging action target=remote; Huawei: display logbuffer, info-center loghost; Junos: show log messages.',"Pola penting: link flapping, login failure berulang dari IP luar, PPPoE authentication failed, neighbor down, pool DHCP habis, LOS massal di satu port PON.","Gunakan log-prefix pada log firewall dan jangan biarkan debug menyala lama di perangkat produksi."],latihan:{paket:"umumnoc"}}]),(function(){var d=HB.modulBab,G=function(N){for(var b=0;b<d.length;b++)if(d[b].id===N)return d.splice(b,1)[0]};[["dns","nat-pbr"],["log-syslog","monitoring"]].forEach(function(N){var b=G(N[0]),k=d.map(function(L){return L.id}).indexOf(N[1]);b&&d.splice(k+1,0,b)})})(),window.HB=window.HB||{},HB.modulInti={"osi-tcpip":{inti:`<h3>Inti</h3>
+<p>Log debug sangat rinci dan berguna untuk menganalisis satu masalah, tetapi volumenya besar. Debug PPPoE di BRAS dengan ribuan pelanggan dapat menaikkan CPU, memenuhi buffer dalam hitungan detik, dan membanjiri server syslog. Nyalakan debug hanya untuk waktu singkat, batasi ke satu topik atau satu interface, catat waktu mulainya, lalu matikan setelah data terkumpul.</p>`,poin:["Log dipakai NOC untuk analisis gangguan, deteksi keamanan, dan audit perubahan konfigurasi.","Severity syslog 0 sampai 7: emergency, alert, critical, error, warning, notice, informational, debug; angka kecil lebih parah.","Facility local0 sampai local7 memisahkan sumber log; PRI = facility x 8 + severity.","Syslog bawaan memakai UDP 514; kirim log ke remote server agar tidak hilang saat reboot atau tertimpa.","Semua perangkat wajib NTP ke server yang sama agar urutan kejadian antar perangkat benar.",'MikroTik: /log print where topics~"pppoe", /system logging action target=remote; Huawei: display logbuffer, info-center loghost; Junos: show log messages.',"Pola penting: link flapping, login failure berulang dari IP luar, PPPoE authentication failed, neighbor down, pool DHCP habis, LOS massal di satu port PON.","Gunakan log-prefix pada log firewall dan jangan biarkan debug menyala lama di perangkat produksi."],latihan:{paket:"umumnoc"}}]),HB.modulBab.push({id:"kasus-noc",judul:"Studi Kasus NOC: Gangguan, Perubahan, dan Prefix",ringkas:"Sepuluh kasus harian NOC dengan langkah berurutan (gangguan setelah perubahan, fisik, DNS, MTU, VPN) dan cara menghitung prefix untuk BGP.",isi:`<h3>Cara membaca bab ini</h3>
+<p>Setiap kasus ditulis dengan urutan yang sama: gejala yang terlihat di monitoring atau laporan pelanggan, langkah NOC secara berurutan, perintah yang dipakai, lalu alasan teknisnya. Kasus diambil dari pekerjaan harian NOC ISP: gangguan setelah perubahan konfigurasi, gangguan fisik, dan perhitungan prefix BGP. Soal ujian di paket NOC Operasional memakai kasus yang sama.</p>
+<h3>Pola pikir NOC saat gangguan</h3>
+<p>Ada tiga aturan yang dipakai di semua kasus. Pertama, layanan dipulihkan dulu, analisis akar masalah dikerjakan setelah stabil. Kedua, perubahan terakhir adalah tersangka utama: gangguan yang muncul tepat setelah perubahan hampir selalu disebabkan perubahan itu. Ketiga, cek dari lapisan bawah ke atas: fisik dan optik, lalu link dan VLAN, lalu IP dan routing, terakhir layanan seperti DNS.</p>
+<table>
+<tr><th>Gejala</th><th>Lapisan yang dicurigai</th><th>Cek pertama</th></tr>
+<tr><td>Banyak ONU LOS di satu port PON</td><td>Fisik (fiber feeder, splitter)</td><td>Daftar ONU per port, level optik</td></tr>
+<tr><td>Link up/down berulang</td><td>Fisik (konektor, modul, fiber)</td><td>Log link, Rx optik, error CRC</td></tr>
+<tr><td>Satu VLAN gagal, VLAN lain normal</td><td>Link/VLAN</td><td>VLAN ikut di-tag di port atau bonding</td></tr>
+<tr><td>Trafik ke satu tujuan hilang setelah ubah route</td><td>Routing</td><td>Route aktif dan perubahan terakhir</td></tr>
+<tr><td>Ping IP lancar, situs tidak terbuka</td><td>Layanan (DNS)</td><td>Resolve nama dari router dan klien</td></tr>
+<tr><td>Sebagian situs timeout, ping kecil lancar</td><td>MTU/MSS</td><td>Ping ukuran besar dengan do-not-fragment</td></tr>
+</table>
+<h3>Bagian A: gangguan setelah perubahan</h3>
+<h4>Kasus 1: trafik pelanggan turun setelah mengubah route</h4>
+<p><b>Gejala:</b> Anda mengubah route statis ke prefix pelanggan A. Lima menit kemudian grafik trafik pelanggan A turun ke nol. Pelanggan lain normal.</p>
+<ol>
+<li>Rollback perubahan tadi sesuai catatan rencana perubahan.</li>
+<li>Cek trafik dan ping ke pelanggan A sampai normal kembali.</li>
+<li>Catat di tiket: waktu perubahan, waktu gangguan, waktu rollback.</li>
+<li>Cari penyebabnya (gateway salah, distance, prefix salah ketik), lalu jadwalkan ulang perubahan yang sudah diperbaiki.</li>
+</ol>
+<pre>
+/ip route print where dst-address=203.0.113.0/24
+/ip route print detail where dst-address=203.0.113.0/24
+/log print where topics~"system" and message~"route"
+</pre>
+<p><b>Kenapa:</b> Menunggu atau mengubah route lain hanya menambah lama gangguan dan menyulitkan pelacakan. Reboot tidak menolong karena config yang salah tetap tersimpan.</p>
+<h4>Kasus 2: tiga perubahan semalam, penyebab belum jelas</h4>
+<p><b>Gejala:</b> Pagi hari muncul gangguan. Semalam ada tiga perubahan dari tim berbeda.</p>
+<ol>
+<li>Buka log perubahan (tiket change atau log perangkat) dan urutkan berdasarkan waktu.</li>
+<li>Bandingkan dengan waktu mulai gangguan dari grafik monitoring.</li>
+<li>Rollback perubahan yang paling dekat waktunya dan paling terkait dengan gejala.</li>
+<li>Kabari tim pemilik perubahan, jangan membuat perubahan keempat untuk menambal gejala.</li>
+</ol>
+<pre>
+/log print where message~"changed" or message~"added" or message~"removed"
+/system history print
+</pre>
+<p><b>Kenapa:</b> <code>/system history</code> di MikroTik menampilkan perubahan terakhir beserta user-nya. Mencocokkan waktu lebih cepat daripada menebak.</p>
+<h4>Kasus 3: akses remote hilang setelah mengubah default route</h4>
+<p><b>Gejala:</b> Anda mengganti default route ke ISP2 untuk tes. Sesi WinBox langsung putus dan router tidak bisa diakses lagi.</p>
+<ol>
+<li>Bila tidak ada jalur lain, minta teknisi lokasi atau pakai console untuk mengembalikan route.</li>
+<li>Untuk perubahan berikutnya, aktifkan Safe Mode sebelum mengubah apa pun.</li>
+</ol>
+<pre>
+Tekan Ctrl+X di terminal (atau tombol Safe Mode di WinBox)
+/ip route set [find dst-address=0.0.0.0/0 gateway=10.1.1.1] distance=1
+Cek akses, lalu Ctrl+X lagi untuk menyimpan
+</pre>
+<p><b>Kenapa:</b> Safe Mode menyimpan perubahan sementara. Bila sesi putus, RouterOS membatalkan semua perubahan sejak Safe Mode dinyalakan, sehingga akses kembali sendiri.</p>
+<h4>Kasus 4: satu VLAN gagal PPPoE setelah migrasi bonding</h4>
+<p><b>Gejala:</b> Uplink router ke OLT dipindah dari satu port ke bonding dua port. Pagi hari pelanggan VLAN 300 tidak bisa login PPPoE, VLAN 10, 100, 200 normal.</p>
+<ol>
+<li>Cek VLAN 300 di router: interface VLAN-nya menempel di bonding atau masih di port lama.</li>
+<li>Cek VLAN 300 di OLT: ikut di-tag di smartgroup atau tidak.</li>
+<li>Pindahkan atau tambahkan VLAN yang tertinggal, lalu hitung ulang sesi PPPoE di VLAN itu.</li>
+</ol>
+<pre>
+/interface vlan print
+/interface pppoe-server server print
+show running-config interface smartgroup1
+</pre>
+<p><b>Kenapa:</b> Saat migrasi, VLAN yang tidak masuk daftar perubahan tetap menempel di jalur lama. Gangguan yang hanya mengenai satu VLAN menunjuk ke jalur VLAN itu, bukan ke billing atau ONU.</p>
+<h4>Kasus 5: trafik masuk hilang setelah memasang filter prefix keluar</h4>
+<p><b>Gejala:</b> Setelah memasang filter BGP arah keluar ke upstream, trafik masuk ke prefix Anda hilang. Sesi BGP tetap Established.</p>
+<ol>
+<li>Cek prefix yang dikirim ke upstream. Bila prefix sendiri tidak ada, filter yang salah.</li>
+<li>Kembalikan filter atau perbaiki baris yang menolak prefix sendiri.</li>
+<li>Pastikan dari looking glass luar bahwa prefix kembali terlihat.</li>
+</ol>
+<pre>
+/routing route print where bgp and dst-address=203.0.112.0/22
+/routing filter rule print
+</pre>
+<p><b>Kenapa:</b> Sesi Established hanya berarti hubungan BGP hidup. Bila prefix tidak diumumkan, upstream menghapus rute ke prefix Anda dan trafik masuk berhenti.</p>
+<h3>Bagian B: gangguan fisik dan layanan</h3>
+<h4>Kasus 6: VPN UDP putus-sambung setelah WAN failover</h4>
+<p><b>Gejala:</b> Setelah WAN pindah ke jalur cadangan, VPN site-to-site L2TP/IPsec atau WireGuard putus-sambung, padahal internet normal.</p>
+<ol>
+<li>Cek entri connection tracking milik IP peer VPN.</li>
+<li>Hapus entri milik peer itu saja, bukan semua entri.</li>
+<li>Bila memakai IPsec, hapus juga active peer dan SA-nya.</li>
+</ol>
+<pre>
+/ip firewall connection print where dst-address~"198.51.100.7"
+/ip firewall connection remove [find where dst-address~"198.51.100.7" or src-address~"198.51.100.7"]
+/ip ipsec active-peers remove [find remote-address=198.51.100.7]
+</pre>
+<p><b>Kenapa:</b> Entri UDP menyimpan NAT jalur lama. Keepalive VPN tiap 20-25 detik terus memperpanjang umur entri, sehingga batas udp-stream-timeout 3 menit tidak pernah tercapai dan masalah tidak pulih sendiri. Menghapus semua entri memutus seluruh pelanggan di belakang NAT.</p>
+<h4>Kasus 7: ratusan ONU LOS di satu port PON</h4>
+<p><b>Gejala:</b> Pukul 02.00 alarm: 300 ONU di satu port PON LOS bersamaan. Port PON lain di OLT yang sama normal.</p>
+<ol>
+<li>Pastikan semua ONU yang LOS ada di port yang sama.</li>
+<li>Cek level optik port PON dan ONU yang masih online di port itu.</li>
+<li>Buka tiket ke tim lapangan dengan lokasi feeder atau splitter yang dilewati port itu.</li>
+<li>Kirim informasi gangguan massal ke CS dengan area terdampak.</li>
+</ol>
+<pre>
+show gpon onu state gpon-olt_1/2/3
+show pon power attenuation gpon-onu_1/2/3:1
+</pre>
+<p><b>Kenapa:</b> LOS berarti sinyal optik tidak sampai ke ONU. Bila hanya satu port yang kena, titik bersamanya adalah feeder atau splitter port itu. RADIUS atau upstream yang mati tidak membuat ONU LOS.</p>
+<h4>Kasus 8: pelanggan lapor internet mati, tapi ping IP lancar</h4>
+<p><b>Gejala:</b> Banyak pelanggan lapor tidak bisa membuka situs. Dari router, ping 8.8.8.8 lancar dan sesi PPPoE normal.</p>
+<ol>
+<li>Coba resolve nama domain dari router.</li>
+<li>Cek server DNS yang dibagikan ke pelanggan lewat profile PPP atau DHCP.</li>
+<li>Ganti ke server DNS cadangan bila server utama tidak menjawab.</li>
+</ol>
+<pre>
+:put [:resolve google.com]
+/ip dns print
+/ppp profile print detail where dns-server!=""
+</pre>
+<p><b>Kenapa:</b> Koneksi IP yang jalan sementara nama domain gagal menunjuk ke DNS. Restart ONU atau kirim teknisi tidak menyentuh penyebabnya.</p>
+<h4>Kasus 9: sebagian situs tidak terbuka</h4>
+<p><b>Gejala:</b> Pelanggan PPPoE bisa membuka sebagian situs, situs lain timeout. Ping ukuran kecil lancar.</p>
+<ol>
+<li>Tes ping dengan ukuran besar dan bit do-not-fragment.</li>
+<li>Pastikan ada rule clamp MSS untuk trafik PPPoE.</li>
+</ol>
+<pre>
+/ping 8.8.8.8 size=1492 do-not-fragment
+/ip firewall mangle add chain=forward protocol=tcp tcp-flags=syn out-interface=all-ppp action=change-mss new-mss=clamp-to-pmtu passthrough=yes
+</pre>
+<p><b>Kenapa:</b> PPPoE menambah 8 byte header, MTU turun dari 1500 ke 1492. Paket TCP besar yang melebihi MTU dibuang di jalan. Clamp MSS membuat klien mengirim segmen yang muat.</p>
+<h4>Kasus 10: link backbone flapping dan Rx optik turun</h4>
+<p><b>Gejala:</b> Link 10G up/down beberapa kali dalam satu jam. Rx optik turun dari -3 dBm ke -13 dBm dan error CRC naik.</p>
+<ol>
+<li>Kumpulkan data: waktu up/down, level Tx/Rx, suhu modul, error CRC.</li>
+<li>Eskalasi ke tim lapangan dengan data itu: cek konektor, patch cord, dan jalur fiber.</li>
+<li>Bila link ini anggota bonding, pastikan trafik sudah pindah ke link lain.</li>
+</ol>
+<pre>
+/interface ethernet monitor sfp-sfpplus1 once
+/interface ethernet print stats where name=sfp-sfpplus1
+/log print where message~"sfp-sfpplus1"
+</pre>
+<p><b>Kenapa:</b> Turun 10 dB berarti daya terima tinggal sekitar sepersepuluh. Di dekat batas sensitivitas modul, bit error muncul sebagai CRC dan link putus-sambung. Penyebab umum: konektor kotor, fiber tertekuk, atau sambungan buruk.</p>
+<h3>Bagian C: hitungan prefix</h3>
+<p>NOC sering diminta menghitung jumlah prefix sebelum mengumumkan ke upstream, mengisi batas max-prefix pelanggan, atau menggabungkan blok. Rumus dasarnya: satu prefix /n berisi 2^(m-n) blok /m. Contoh /22 berisi 2^(24-22) = 4 blok /24.</p>
+<table>
+<tr><th>Blok</th><th>Jumlah /24</th><th>Jumlah alamat</th><th>Prefix bila diumumkan bersama semua /24</th></tr>
+<tr><td>/24</td><td>1</td><td>256</td><td>1</td></tr>
+<tr><td>/23</td><td>2</td><td>512</td><td>1 + 2 = 3</td></tr>
+<tr><td>/22</td><td>4</td><td>1024</td><td>1 + 4 = 5</td></tr>
+<tr><td>/21</td><td>8</td><td>2048</td><td>1 + 8 = 9</td></tr>
+<tr><td>/20</td><td>16</td><td>4096</td><td>1 + 16 = 17</td></tr>
+</table>
+<h4>Agregasi</h4>
+<p>Empat blok 10.20.0.0/24 sampai 10.20.3.0/24 digabung menjadi satu prefix. Empat blok = 2^2, jadi panjang prefix dikurangi 2: /24 menjadi /22. Hasilnya 10.20.0.0/22. Syarat agregasi: blok berurutan dan alamat awal habis dibagi ukuran blok gabungan. 10.20.1.0 sampai 10.20.4.0 tidak bisa digabung menjadi /22 karena 10.20.1.0 bukan awal blok /22.</p>
+<h4>Blok mana yang termasuk</h4>
+<p>203.0.112.0/22 mencakup oktet ketiga 112, 113, 114, 115. Oktet ketiga 116 sudah di luar. Cara cepat: ukuran blok di oktet ketiga = 4, jadi blok mulai di kelipatan 4 (112) dan berakhir di 112 + 4 - 1 = 115.</p>
+<h4>Max-prefix</h4>
+<p>Upstream memasang batas jumlah prefix yang mereka terima dari Anda. Bila sudah mengumumkan 18 prefix dengan batas 20, lalu menambah 4 pecahan /24, totalnya 22 dan melewati batas. Umumnya sesi BGP diputus sampai di-reset. Minta upstream menaikkan batas sebelum menambah pengumuman. Untuk pelanggan BGP, isi max-prefix dari hitungan tabel di atas ditambah sedikit cadangan.</p>
+<h4>Filter dengan batas panjang</h4>
+<p>Filter "203.0.112.0/22 le 24" menerima prefix di dalam /22 yang panjangnya /22 sampai /24. Prefix /25 ditolak karena lebih spesifik dari /24. Di MikroTik RouterOS 7 bentuknya:</p>
+<pre>
+/routing filter rule add chain=OUT-UPSTREAM rule="if (dst in 203.0.112.0/22 &amp;&amp; dst-len &lt;= 24) { accept }"
+/routing filter rule add chain=OUT-UPSTREAM rule="reject"
+</pre>
+<h4>Full table turun drastis</h4>
+<p>Tabel IPv4 internet penuh berisi sekitar satu juta prefix. Bila jumlah yang diterima dari upstream tiba-tiba turun jauh, misalnya ke 50 ribu, sebagian tujuan internet tidak punya rute. Cek status sesi, filter masuk, dan hubungi upstream. Tabel internet tidak menyusut drastis dalam semalam.</p>
+<pre>
+/routing bgp session print
+/routing route print count-only where bgp
+</pre>
+`,poin:["Pulihkan layanan dulu, analisis akar masalah setelah stabil.","Gangguan tepat setelah perubahan: rollback perubahan itu dulu, lalu catat di tiket.","Pakai Safe Mode (Ctrl+X) sebelum mengubah route atau firewall dari jarak jauh.","Satu VLAN gagal setelah migrasi: cek VLAN itu ikut di port, bonding, dan smartgroup.","VPN UDP flapping setelah failover: hapus entri connection tracking milik peer itu saja.","Banyak ONU LOS di satu port PON: titik bersama feeder atau splitter.","Ping IP lancar tapi situs gagal: DNS. Sebagian situs timeout: MTU/MSS.","Jumlah prefix = 1 + 2^(24-n) bila /n diumumkan bersama semua /24-nya; /22 = 5, /23 = 3."],latihan:{paket:"nocops"}}),(function(){var d=HB.modulBab,G=function(N){for(var b=0;b<d.length;b++)if(d[b].id===N)return d.splice(b,1)[0]};[["dns","nat-pbr"],["log-syslog","monitoring"]].forEach(function(N){var b=G(N[0]),k=d.map(function(L){return L.id}).indexOf(N[1]);b&&d.splice(k+1,0,b)})})(),window.HB=window.HB||{},HB.modulInti={"osi-tcpip":{inti:`<h3>Inti</h3>
 <p>Model OSI membagi komunikasi jaringan menjadi 7 layer, sedangkan TCP/IP memakai 4 layer: Network Access, Internet, Transport, Application. Setiap layer menambah header sendiri saat data dikirim (enkapsulasi) dan melepasnya saat diterima (dekapsulasi). Bagi NOC, model ini adalah urutan troubleshooting: cek dari layer 1 ke atas sampai ketemu layer yang gagal. Saat melewati router, MAC asal/tujuan diganti di setiap hop, sedangkan IP asal/tujuan tetap (kecuali NAT) dan TTL berkurang satu.</p>
 <table>
 <tr><th>Layer OSI</th><th>PDU</th><th>Perangkat / protokol</th><th>Gejala gangguan</th></tr>
@@ -11683,7 +11853,30 @@ dec/13 19:05:33 dhcp,warning dhcp-vlan20 failed to give out IP address: pool &lt
 <li>Cek: <code>/tool torch interface=sfp-sfpplus1</code> menunjukkan trafik UDP port sumber 123 dalam jumlah besar ke 203.0.113.50.</li>
 <li>Penyebab: serangan amplifikasi NTP ke satu pelanggan.</li>
 <li>Perbaikan: minta upstream memasang RTBH atau scrubbing untuk 203.0.113.50, catat di tiket P1, lalu tulis RCA.</li>
-</ol>`,poin:["NOC menjaga ketersediaan dan kinerja, SOC menjaga keamanan, dan di ISP kecil keduanya sering dirangkap.","Prioritas tiket ditentukan dari dampak x urgensi, dan P1 untuk dampak luas dengan urgensi tinggi.","Downtime maksimum per bulan 30 hari adalah 216 menit untuk SLA 99,5%, 43,2 menit untuk 99,9%, dan 4,32 menit untuk 99,99%.","MTTR = total durasi gangguan / jumlah gangguan, sedangkan MTTA = rata-rata waktu sampai alarm diambil petugas.","Eskalasi fungsional ke tim yang lebih ahli, eskalasi hierarkis ke atasan.","Setiap change punya langkah kerja, verifikasi, rollback, dan maintenance window yang diumumkan.","Incident dipulihkan secepatnya, sedangkan problem dicari akarnya lewat RCA seperti 5 Whys.","Hardening management plane meliputi matikan layanan tak terpakai, batasi akses ke subnet manajemen, akun per orang, syslog, dan NTP."]}},(function(){"use strict";window.HB=window.HB||{};var d="hbgp:modul",G=null,N=null;function b(){var m=HB.modulInti||{};return(HB.modulBab||[]).map(function(F){var ge=m[F.id];return ge?Object.assign({},F,{inti:ge.inti,poin:ge.poin||F.poin}):F})}function k(){try{return JSON.parse(localStorage.getItem(d))||{}}catch{return{}}}function L(m){try{localStorage.setItem(d,JSON.stringify(m))}catch{}}function s(m){return String(m).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}function z(m){return Math.max(3,Math.round(String(m.inti||m.isi||"").replace(/<[^>]+>/g," ").split(/\s+/).length/180))}function we(m){return(HB.ujianWeb&&HB.ujianWeb.PAKET[m]||{}).nama||m}function ye(m){var F=(HB.labs||[]).filter(function(ge){return ge.id===m})[0];return F?F.title:m}function c(){var m=b(),F=k(),ge=Math.max(0,m.map(function(Z){return Z.id}).indexOf(N)),y=m[ge],T=m.filter(function(Z){return F[Z.id]}).length,W='<header class="uj-head"><div class="uj-brand"><b>Modul Belajar NOC</b><span>Network Config Lab</span></div><a class="uj-btn" href="#ujian">Ujian Teori</a><a class="uj-btn" href="#magang">Ujian Praktik</a><button class="uj-btn" data-md="keluar">Kembali ke lab</button></header>';if(!y)return W+'<main class="uj-mulai"><p>Modul belum tersedia.</p></main>';W+='<div class="md-body"><nav class="md-toc"><div class="md-prog"><b>'+T+"/"+m.length+'</b> bab dibaca<div class="uj-bar"><i style="width:'+Math.round(T/m.length*100)+'%"></i></div></div><select class="md-sel" data-md-sel>'+m.map(function(Z,Y){return'<option value="'+Z.id+'"'+(Y===ge?" selected":"")+">"+(Y+1)+". "+s(Z.judul)+"</option>"}).join("")+"</select><ol>"+m.map(function(Z,Y){return'<li class="'+(Y===ge?"on":"")+(F[Z.id]?" ok":"")+'"><a href="#modul/'+Z.id+'">'+s(Z.judul)+"</a></li>"}).join("")+"</ol></nav>",W+='<article class="md-art"><p class="uj-muted md-meta">Bab '+(ge+1)+" dari "+m.length+" \xB7 sekitar "+z(y)+" menit baca</p><h1>"+s(y.judul)+'</h1><p class="md-ring">'+s(y.ringkas)+"</p>"+(y.inti?'<div class="md-isi">'+y.inti+'</div><details class="md-lengkap"><summary>Baca pembahasan lengkap (opsional, lebih panjang dan memuat vendor lain)</summary><div class="md-isi">'+y.isi+"</div></details>":'<div class="md-isi">'+y.isi+"</div>"),y.poin&&y.poin.length&&(W+='<div class="md-poin"><b>Poin penting untuk ujian</b><ul>'+y.poin.map(function(Z){return"<li>"+Z+"</li>"}).join("")+"</ul></div>");var I=y.latihan||{};return W+='<div class="md-lat"><b>Latihan</b><div class="uj-row">'+(I.paket?'<button class="uj-btn utama" data-md="uj:'+I.paket+'">Ujian teori: '+s(we(I.paket))+"</button>":"")+(I.lab?'<button class="uj-btn" data-md="lab:'+I.lab+'">Lab: '+s(ye(I.lab))+"</button>":"")+"</div></div>",W+='<div class="uj-nav md-nav">'+(ge>0?'<a class="uj-btn" href="#modul/'+m[ge-1].id+'">\u2190 '+s(m[ge-1].judul)+"</a>":"<span></span>")+'<button class="uj-btn'+(F[y.id]?"":" utama")+'" data-md="baca:'+y.id+'">'+(F[y.id]?"\u2713 Sudah dibaca":"Tandai sudah dibaca")+"</button>"+(ge<m.length-1?'<a class="uj-btn" href="#modul/'+m[ge+1].id+'">'+s(m[ge+1].judul)+" \u2192</a>":"<span></span>")+"</div></article></div>",W}function se(m){G&&(G.innerHTML=c(),m&&(G.scrollTop=0))}function V(m){var F=m.split(":"),ge=F.slice(1).join(":"),y=k();if(F[0]==="keluar"){location.hash="";return}if(F[0]==="baca")return y[ge]?delete y[ge]:y[ge]=Date.now(),L(y),se(!1);if(F[0]==="uj"&&HB.ujianWeb)return S(),HB.ujianWeb.mulaiPaket(ge);if(F[0]==="lab"&&HB.ui&&HB.ui.bukaLab)return S(),history.pushState(null,"",location.pathname+location.search),document.body.classList.remove("uj-on"),HB.ui.bukaLab(ge,!1)}function D(m){G||(G=document.createElement("div"),G.id="modulWeb",document.body.appendChild(G),G.addEventListener("click",function(ge){var y=ge.target.closest("[data-md]");y&&V(y.getAttribute("data-md"))}),G.addEventListener("change",function(ge){ge.target.matches("[data-md-sel]")&&(location.hash="#modul/"+ge.target.value)}));var F=b();N=m&&F.some(function(ge){return ge.id===m})?m:N||F[0]&&F[0].id,["ujianWeb","magangWeb"].forEach(function(ge){var y=document.getElementById(ge);y&&(y.hidden=!0)}),G.hidden=!1,document.body.classList.add("uj-on"),se(!0)}function S(){G&&(G.hidden=!0),/^#(ujian|magang)/.test(location.hash)||document.body.classList.remove("uj-on")}function J(){var m=/^#modul(?:\/([\w-]+))?$/.exec(location.hash);m?D(m[1]):S()}HB.modul={buka:function(m){location.hash="#modul"+(m?"/"+m:"")},tutup:S},!(typeof location=="undefined"||!document.body)&&(window.addEventListener("hashchange",J),document.readyState==="loading"?document.addEventListener("DOMContentLoaded",J):J())})(),(function(){"use strict";var d=function(Ee,Oe){return(Oe||document).querySelector(Ee)};function G(Ee){return String(Ee).replace(/[&<>"]/g,function(Oe){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[Oe]})}var N="hbgp:rb";function b(){try{return JSON.parse(localStorage.getItem(N))||{}}catch{return{}}}function k(){try{localStorage.setItem(N,JSON.stringify(L))}catch{}}var L=b();L.cek=L.cek||{},L.ix=L.ix||"2002",L.mode=L.mode||"rencana",L.sec=L.sec||"mulai",L.peta=L.peta||"normal";var s=function(Ee){return"ip ip-prefix "+Ee+` index 10 permit 12.25.232.0 24
+</ol>`,poin:["NOC menjaga ketersediaan dan kinerja, SOC menjaga keamanan, dan di ISP kecil keduanya sering dirangkap.","Prioritas tiket ditentukan dari dampak x urgensi, dan P1 untuk dampak luas dengan urgensi tinggi.","Downtime maksimum per bulan 30 hari adalah 216 menit untuk SLA 99,5%, 43,2 menit untuk 99,9%, dan 4,32 menit untuk 99,99%.","MTTR = total durasi gangguan / jumlah gangguan, sedangkan MTTA = rata-rata waktu sampai alarm diambil petugas.","Eskalasi fungsional ke tim yang lebih ahli, eskalasi hierarkis ke atasan.","Setiap change punya langkah kerja, verifikasi, rollback, dan maintenance window yang diumumkan.","Incident dipulihkan secepatnya, sedangkan problem dicari akarnya lewat RCA seperti 5 Whys.","Hardening management plane meliputi matikan layanan tak terpakai, batasi akses ke subnet manajemen, akun per orang, syslog, dan NTP."]},"kasus-noc":{inti:`<h3>Inti</h3>
+<p>NOC bekerja dengan tiga aturan. Layanan dipulihkan dulu, analisis akar masalah dikerjakan setelah stabil. Perubahan terakhir adalah tersangka utama. Pengecekan dimulai dari lapisan bawah: optik dan fisik, lalu VLAN, lalu routing, terakhir layanan seperti DNS.</p>
+<table>
+<tr><th>Kasus</th><th>Langkah pertama</th><th>Alasan</th></tr>
+<tr><td>Trafik turun setelah ubah route</td><td>Rollback, lalu cek trafik</td><td>Perubahan terakhir paling mungkin penyebabnya</td></tr>
+<tr><td>Tiga perubahan semalam</td><td>Cocokkan waktu di log perubahan</td><td>Yang paling dekat dengan gangguan dicurigai dulu</td></tr>
+<tr><td>Akses remote hilang setelah ubah route</td><td>Seharusnya pakai Safe Mode</td><td>Sesi putus = perubahan dibatalkan otomatis</td></tr>
+<tr><td>Satu VLAN gagal setelah migrasi bonding</td><td>Cek VLAN itu di router dan OLT</td><td>VLAN yang terlewat tetap di jalur lama</td></tr>
+<tr><td>Filter keluar baru, trafik masuk hilang</td><td>Cek prefix yang dikirim ke upstream</td><td>Prefix sendiri ikut ditolak</td></tr>
+<tr><td>VPN UDP flapping setelah failover</td><td>Hapus conntrack milik peer</td><td>Keepalive menjaga entri basi tetap hidup</td></tr>
+<tr><td>Ratusan ONU LOS di satu port PON</td><td>Cek feeder dan splitter port itu</td><td>Titik bersama semua ONU yang LOS</td></tr>
+<tr><td>Ping IP lancar, situs gagal</td><td>Cek DNS</td><td>Nama tidak bisa diterjemahkan ke IP</td></tr>
+<tr><td>Sebagian situs timeout</td><td>Cek MTU dan clamp MSS</td><td>PPPoE memotong MTU menjadi 1492</td></tr>
+<tr><td>Link flapping, Rx turun 10 dB</td><td>Kumpulkan data optik, eskalasi lapangan</td><td>Redaman bertambah di konektor atau fiber</td></tr>
+</table>
+<p>Hitungan prefix: satu /n berisi 2^(24-n) blok /24. Bila /n diumumkan bersama semua /24-nya, jumlah prefix = 1 + 2^(24-n). Jadi /23 = 3, /22 = 5, /21 = 9. Agregasi empat /24 berurutan menjadi /22, dengan syarat alamat awal kelipatan 4 di oktet ketiga. Filter "le 24" menolak /25. Bila total prefix melewati max-prefix upstream, sesi BGP bisa diputus, jadi minta batas dinaikkan dulu.</p>
+<p>Setelah layanan pulih, tutup kasus dengan catatan di tiket: waktu gejala muncul, perubahan yang dicurigai, langkah yang dijalankan, dan hasilnya. Catatan ini dipakai shift berikutnya dan untuk merencanakan ulang perubahan agar kejadian yang sama tidak terulang.</p>
+<pre>
+/system history print
+/ip firewall connection remove [find where dst-address~"IP-PEER"]
+/ping 8.8.8.8 size=1492 do-not-fragment
+/routing route print count-only where bgp
+</pre>
+`,poin:["Pulihkan layanan dulu, analisis akar masalah setelah stabil.","Gangguan tepat setelah perubahan: rollback perubahan itu dulu, lalu catat di tiket.","Pakai Safe Mode (Ctrl+X) sebelum mengubah route atau firewall dari jarak jauh.","Satu VLAN gagal setelah migrasi: cek VLAN itu ikut di port, bonding, dan smartgroup.","VPN UDP flapping setelah failover: hapus entri connection tracking milik peer itu saja.","Banyak ONU LOS di satu port PON: titik bersama feeder atau splitter.","Ping IP lancar tapi situs gagal: DNS. Sebagian situs timeout: MTU/MSS.","Jumlah prefix = 1 + 2^(24-n) bila /n diumumkan bersama semua /24-nya; /22 = 5, /23 = 3."]}},(function(){"use strict";window.HB=window.HB||{};var d="hbgp:modul",G=null,N=null;function b(){var m=HB.modulInti||{};return(HB.modulBab||[]).map(function(F){var ge=m[F.id];return ge?Object.assign({},F,{inti:ge.inti,poin:ge.poin||F.poin}):F})}function k(){try{return JSON.parse(localStorage.getItem(d))||{}}catch{return{}}}function L(m){try{localStorage.setItem(d,JSON.stringify(m))}catch{}}function s(m){return String(m).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}function z(m){return Math.max(3,Math.round(String(m.inti||m.isi||"").replace(/<[^>]+>/g," ").split(/\s+/).length/180))}function we(m){return(HB.ujianWeb&&HB.ujianWeb.PAKET[m]||{}).nama||m}function ye(m){var F=(HB.labs||[]).filter(function(ge){return ge.id===m})[0];return F?F.title:m}function c(){var m=b(),F=k(),ge=Math.max(0,m.map(function(Z){return Z.id}).indexOf(N)),y=m[ge],T=m.filter(function(Z){return F[Z.id]}).length,W='<header class="uj-head"><div class="uj-brand"><b>Modul Belajar NOC</b><span>Network Config Lab</span></div><a class="uj-btn" href="#ujian">Ujian Teori</a><a class="uj-btn" href="#magang">Ujian Praktik</a><button class="uj-btn" data-md="keluar">Kembali ke lab</button></header>';if(!y)return W+'<main class="uj-mulai"><p>Modul belum tersedia.</p></main>';W+='<div class="md-body"><nav class="md-toc"><div class="md-prog"><b>'+T+"/"+m.length+'</b> bab dibaca<div class="uj-bar"><i style="width:'+Math.round(T/m.length*100)+'%"></i></div></div><select class="md-sel" data-md-sel>'+m.map(function(Z,Y){return'<option value="'+Z.id+'"'+(Y===ge?" selected":"")+">"+(Y+1)+". "+s(Z.judul)+"</option>"}).join("")+"</select><ol>"+m.map(function(Z,Y){return'<li class="'+(Y===ge?"on":"")+(F[Z.id]?" ok":"")+'"><a href="#modul/'+Z.id+'">'+s(Z.judul)+"</a></li>"}).join("")+"</ol></nav>",W+='<article class="md-art"><p class="uj-muted md-meta">Bab '+(ge+1)+" dari "+m.length+" \xB7 sekitar "+z(y)+" menit baca</p><h1>"+s(y.judul)+'</h1><p class="md-ring">'+s(y.ringkas)+"</p>"+(y.inti?'<div class="md-isi">'+y.inti+'</div><details class="md-lengkap"><summary>Baca pembahasan lengkap (opsional, lebih panjang dan memuat vendor lain)</summary><div class="md-isi">'+y.isi+"</div></details>":'<div class="md-isi">'+y.isi+"</div>"),y.poin&&y.poin.length&&(W+='<div class="md-poin"><b>Poin penting untuk ujian</b><ul>'+y.poin.map(function(Z){return"<li>"+Z+"</li>"}).join("")+"</ul></div>");var I=y.latihan||{};return W+='<div class="md-lat"><b>Latihan</b><div class="uj-row">'+(I.paket?'<button class="uj-btn utama" data-md="uj:'+I.paket+'">Ujian teori: '+s(we(I.paket))+"</button>":"")+(I.lab?'<button class="uj-btn" data-md="lab:'+I.lab+'">Lab: '+s(ye(I.lab))+"</button>":"")+"</div></div>",W+='<div class="uj-nav md-nav">'+(ge>0?'<a class="uj-btn" href="#modul/'+m[ge-1].id+'">\u2190 '+s(m[ge-1].judul)+"</a>":"<span></span>")+'<button class="uj-btn'+(F[y.id]?"":" utama")+'" data-md="baca:'+y.id+'">'+(F[y.id]?"\u2713 Sudah dibaca":"Tandai sudah dibaca")+"</button>"+(ge<m.length-1?'<a class="uj-btn" href="#modul/'+m[ge+1].id+'">'+s(m[ge+1].judul)+" \u2192</a>":"<span></span>")+"</div></article></div>",W}function se(m){G&&(G.innerHTML=c(),m&&(G.scrollTop=0))}function V(m){var F=m.split(":"),ge=F.slice(1).join(":"),y=k();if(F[0]==="keluar"){location.hash="";return}if(F[0]==="baca")return y[ge]?delete y[ge]:y[ge]=Date.now(),L(y),se(!1);if(F[0]==="uj"&&HB.ujianWeb)return S(),HB.ujianWeb.mulaiPaket(ge);if(F[0]==="lab"&&HB.ui&&HB.ui.bukaLab)return S(),history.pushState(null,"",location.pathname+location.search),document.body.classList.remove("uj-on"),HB.ui.bukaLab(ge,!1)}function D(m){G||(G=document.createElement("div"),G.id="modulWeb",document.body.appendChild(G),G.addEventListener("click",function(ge){var y=ge.target.closest("[data-md]");y&&V(y.getAttribute("data-md"))}),G.addEventListener("change",function(ge){ge.target.matches("[data-md-sel]")&&(location.hash="#modul/"+ge.target.value)}));var F=b();N=m&&F.some(function(ge){return ge.id===m})?m:N||F[0]&&F[0].id,["ujianWeb","magangWeb"].forEach(function(ge){var y=document.getElementById(ge);y&&(y.hidden=!0)}),G.hidden=!1,document.body.classList.add("uj-on"),se(!0)}function S(){G&&(G.hidden=!0),/^#(ujian|magang)/.test(location.hash)||document.body.classList.remove("uj-on")}function J(){var m=/^#modul(?:\/([\w-]+))?$/.exec(location.hash);m?D(m[1]):S()}HB.modul={buka:function(m){location.hash="#modul"+(m?"/"+m:"")},tutup:S},!(typeof location=="undefined"||!document.body)&&(window.addEventListener("hashchange",J),document.readyState==="loading"?document.addEventListener("DOMContentLoaded",J):J())})(),(function(){"use strict";var d=function(Ee,Oe){return(Oe||document).querySelector(Ee)};function G(Ee){return String(Ee).replace(/[&<>"]/g,function(Oe){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[Oe]})}var N="hbgp:rb";function b(){try{return JSON.parse(localStorage.getItem(N))||{}}catch{return{}}}function k(){try{localStorage.setItem(N,JSON.stringify(L))}catch{}}var L=b();L.cek=L.cek||{},L.ix=L.ix||"2002",L.mode=L.mode||"rencana",L.sec=L.sec||"mulai",L.peta=L.peta||"normal";var s=function(Ee){return"ip ip-prefix "+Ee+` index 10 permit 12.25.232.0 24
 ip ip-prefix `+Ee+" index 20 permit 12.25.233.0 24"};function z(Ee,Oe,B){return"route-policy "+Ee+" permit node "+(B||10)+`
  apply local-preference `+Oe+`
 quit`}function we(Ee,Oe,B,j){return"route-policy "+Ee+` permit node 10
