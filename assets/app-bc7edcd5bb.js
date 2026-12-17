@@ -9840,7 +9840,7 @@ dig contoh.co.id MX +short
 dig -x 203.0.113.10                     (cek PTR)
 nc -vz 203.0.113.1 8291                 (uji port TCP terbuka)
 snmpwalk -v2c -c public 10.0.0.1 1.3.6.1.2.1.1   (system MIB)
-</pre>`,poin:["Nomor protokol IP (ICMP 1, TCP 6, UDP 17, GRE 47, ESP 50, OSPF 89) berbeda dengan nomor port TCP/UDP.","Port penting: 22 SSH, 23 Telnet, 53 DNS, 67/68 DHCP, 123 NTP, 161/162 SNMP, 179 BGP, 514 syslog, 1812/1813 RADIUS.","MikroTik: Winbox 8291, API 8728, API-SSL 8729; PPTP butuh TCP 1723 dan GRE 47.","Handshake TCP: SYN, SYN+ACK, ACK; tutup normal dengan FIN/ACK dua arah, paksa dengan RST.","Port dibalas RST berarti tertutup; timeout berarti difilter atau tidak ada route.","ICMP: 8 request, 0 reply, 3 unreachable (code 3 port, code 4 butuh fragmentasi), 11 TTL habis.","DNS pakai UDP 53, pindah ke TCP 53 untuk zone transfer dan respons terpotong (bit TC).","DHCP DORA: Discover, Offer, Request, Ack; klien port 68, server 67; relay menambah option 82.","Syslog severity 0 Emergency sampai 7 Debug; SNMPv3 satu-satunya versi dengan enkripsi."],latihan:{paket:"nocfull"}},{id:"subnetting",judul:"Subnetting & Pengalamatan IP",ringkas:"Biner, subnet mask, wildcard, menghitung network/broadcast/host, VLSM, summary, /30 vs /31, IP privat, CGNAT, dan dasar IPv6 untuk jaringan ISP.",isi:`<h3>Biner dan oktet</h3>
+</pre>`,poin:["Nomor protokol IP (ICMP 1, TCP 6, UDP 17, GRE 47, ESP 50, OSPF 89) berbeda dengan nomor port TCP/UDP.","Port penting: 22 SSH, 23 Telnet, 53 DNS, 67/68 DHCP, 123 NTP, 161/162 SNMP, 179 BGP, 514 syslog, 1812/1813 RADIUS.","MikroTik: Winbox 8291, API 8728, API-SSL 8729; PPTP butuh TCP 1723 dan GRE 47.","Handshake TCP: SYN, SYN+ACK, ACK; tutup normal dengan FIN/ACK dua arah, paksa dengan RST.","Port dibalas RST berarti tertutup; timeout berarti difilter atau tidak ada route.","ICMP: 8 request, 0 reply, 3 unreachable (code 3 port, code 4 butuh fragmentasi), 11 TTL habis.","DNS pakai UDP 53, pindah ke TCP 53 untuk zone transfer dan respons terpotong (bit TC).","DHCP DORA: Discover, Offer, Request, Ack; klien port 68, server 67; relay menambah option 82.","Syslog severity 0 Emergency sampai 7 Debug; SNMPv3 satu-satunya versi dengan enkripsi."],latihan:{paket:"nocfull"}},{id:"subnetting",judul:"Subnetting & Pengalamatan IP",ringkas:"Biner, subnet mask, wildcard, menghitung network/broadcast/host, VLSM, summary, /30 vs /31, rentang IP privat dan publik, CGNAT, dan dasar IPv6 untuk jaringan ISP.",isi:`<h3>Biner dan oktet</h3>
 <p>Alamat IPv4 panjangnya 32 bit, ditulis sebagai empat oktet desimal. Setiap oktet 8 bit dengan bobot <code>128 64 32 16 8 4 2 1</code>. Contoh: <code>192</code> = 128 + 64 = <code>11000000</code>. <code>172</code> = 128 + 32 + 8 + 4 = <code>10101100</code>.</p>
 <p>Nilai oktet mask yang valid hanya sembilan: <code>0, 128, 192, 224, 240, 248, 252, 254, 255</code>. Bit 1 pada mask selalu berurutan dari kiri. Mask <code>255.255.255.0</code> setara dengan prefix <code>/24</code> karena ada 24 bit bernilai 1.</p>
 
@@ -9922,18 +9922,58 @@ interface GigabitEthernet0/0/1
  1   10.255.1.1/30    10.255.1.0    ether2
 </pre>
 
-<h3>IP privat, CGNAT, dan alamat khusus</h3>
+<h3>IP privat dan IP publik</h3>
+<p><b>IP publik</b> adalah alamat yang unik di seluruh internet dan bisa dirutekan antarjaringan. Alamat ini dibagi IANA ke lima RIR (Asia-Pasifik: APNIC). Di Indonesia, ISP mendapatkannya dari APNIC atau IDNIC, lalu ISP membagikannya ke pelanggan. Satu IP publik hanya boleh dipakai satu pihak pada satu waktu.</p>
+<p><b>IP privat</b> adalah alamat yang boleh dipakai siapa saja di jaringan internal tanpa izin (RFC 1918). Alamat yang sama dipakai di jutaan LAN sekaligus, jadi router internet tidak merutekannya. Host berIP privat hanya bisa ke internet lewat <b>NAT</b>: router mengganti alamat asal menjadi IP publik miliknya.</p>
+<h3>Rentang IP privat (RFC 1918)</h3>
+<table>
+<tr><th>Blok</th><th>Awal</th><th>Akhir</th><th>Jumlah alamat</th><th>Kelas asal</th></tr>
+<tr><td>10.0.0.0/8</td><td>10.0.0.0</td><td>10.255.255.255</td><td>16.777.216</td><td>A (1 jaringan /8)</td></tr>
+<tr><td>172.16.0.0/12</td><td>172.16.0.0</td><td>172.31.255.255</td><td>1.048.576</td><td>B (16 jaringan /16)</td></tr>
+<tr><td>192.168.0.0/16</td><td>192.168.0.0</td><td>192.168.255.255</td><td>65.536</td><td>C (256 jaringan /24)</td></tr>
+</table>
+<p>Pemakaian umum: <code>192.168.x.x</code> untuk LAN rumah dan kantor kecil (bawaan modem/router), <code>10.x.x.x</code> untuk jaringan ISP dan perusahaan besar (backbone, manajemen perangkat, link antar-router), <code>172.16.x.x</code> sampai <code>172.31.x.x</code> untuk jaringan menengah, VPN, dan container.</p>
+<h3>Rentang IP publik per kelas</h3>
+<p>Semua alamat unicast di luar blok privat dan blok khusus adalah publik.</p>
+<table>
+<tr><th>Kelas</th><th>Oktet pertama</th><th>Rentang</th><th>Bukan publik di dalamnya</th></tr>
+<tr><td>A</td><td>1\u2013126</td><td>1.0.0.0 \u2013 126.255.255.255</td><td>10.0.0.0/8 (privat), 100.64.0.0/10 (CGNAT)</td></tr>
+<tr><td>B</td><td>128\u2013191</td><td>128.0.0.0 \u2013 191.255.255.255</td><td>172.16.0.0/12 (privat), 169.254.0.0/16 (link-local)</td></tr>
+<tr><td>C</td><td>192\u2013223</td><td>192.0.0.0 \u2013 223.255.255.255</td><td>192.168.0.0/16 (privat), 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24 (dokumentasi), 198.18.0.0/15 (uji benchmark)</td></tr>
+<tr><td>D</td><td>224\u2013239</td><td>224.0.0.0 \u2013 239.255.255.255</td><td>seluruhnya multicast, bukan alamat host</td></tr>
+<tr><td>E</td><td>240\u2013255</td><td>240.0.0.0 \u2013 255.255.255.255</td><td>seluruhnya cadangan; 255.255.255.255 = broadcast terbatas</td></tr>
+</table>
+<p>Oktet pertama 0 dan 127 tidak masuk kelas A yang dipakai: <code>0.0.0.0/8</code> berarti "jaringan ini" (0.0.0.0 juga dipakai sebagai default route), <code>127.0.0.0/8</code> adalah loopback.</p>
+<h3>Blok khusus lain</h3>
 <table>
 <tr><th>Blok</th><th>Fungsi</th><th>Rujukan</th></tr>
-<tr><td>10.0.0.0/8</td><td>Privat</td><td>RFC 1918</td></tr>
-<tr><td>172.16.0.0/12</td><td>Privat (172.16.0.0 sampai 172.31.255.255)</td><td>RFC 1918</td></tr>
-<tr><td>192.168.0.0/16</td><td>Privat</td><td>RFC 1918</td></tr>
 <tr><td>100.64.0.0/10</td><td>Shared address space untuk CGNAT (100.64.0.0 sampai 100.127.255.255)</td><td>RFC 6598</td></tr>
-<tr><td>127.0.0.0/8</td><td>Loopback host</td><td></td></tr>
-<tr><td>169.254.0.0/16</td><td>Link-local (APIPA, gagal dapat DHCP)</td><td>RFC 3927</td></tr>
-<tr><td>224.0.0.0/4</td><td>Multicast</td><td></td></tr>
+<tr><td>127.0.0.0/8</td><td>Loopback host (127.0.0.1)</td><td>RFC 1122</td></tr>
+<tr><td>169.254.0.0/16</td><td>Link-local (APIPA, muncul saat gagal dapat DHCP)</td><td>RFC 3927</td></tr>
+<tr><td>192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24</td><td>Contoh di dokumentasi, tidak dipakai di jaringan nyata</td><td>RFC 5737</td></tr>
+<tr><td>198.18.0.0/15</td><td>Uji performa (benchmark) antarperangkat</td><td>RFC 2544</td></tr>
+<tr><td>224.0.0.0/4</td><td>Multicast</td><td>RFC 5771</td></tr>
+<tr><td>240.0.0.0/4</td><td>Cadangan</td><td>RFC 1112</td></tr>
 </table>
-<p>ISP memberi pelanggan rumahan alamat <code>100.64.x.x</code> lalu NAT ke IP publik di router CGNAT. Blok ini dipilih agar tidak bentrok dengan LAN pelanggan yang memakai RFC 1918. Akibatnya pelanggan CGNAT tidak bisa menerima koneksi masuk (port forwarding dari internet tidak berjalan) kecuali diberi IP publik. Alamat privat dan CGNAT tidak boleh diiklankan ke internet; filter BGP keluar harus menolaknya.</p>
+<p>ISP memberi pelanggan rumahan alamat <code>100.64.x.x</code> lalu NAT ke IP publik di router CGNAT. Blok ini dipilih agar tidak bentrok dengan LAN pelanggan yang memakai RFC 1918. Akibatnya pelanggan CGNAT tidak bisa menerima koneksi masuk (port forwarding dari internet tidak berjalan) kecuali diberi IP publik. Alamat privat, CGNAT, dan blok khusus tidak boleh diiklankan ke internet; filter BGP keluar harus menolaknya (daftar ini disebut <i>bogon</i>).</p>
+<h3>Jebakan yang sering keliru</h3>
+<ul>
+<li><code>172.15.0.1</code> dan <code>172.32.0.1</code> adalah <b>publik</b>. Privat kelas B hanya 172.<b>16</b> sampai 172.<b>31</b>.</li>
+<li><code>192.169.1.1</code> adalah <b>publik</b>. Privat hanya 192.<b>168</b>.x.x.</li>
+<li><code>100.63.0.1</code> dan <code>100.128.0.1</code> adalah <b>publik</b>. CGNAT hanya 100.<b>64</b> sampai 100.<b>127</b>.</li>
+<li><code>11.0.0.1</code> adalah publik. Privat kelas A hanya yang oktet pertamanya tepat 10.</li>
+<li>WAN router pelanggan berisi 10.x, 172.16\u201331.x, 192.168.x, atau 100.64\u2013127.x: router itu berada di balik NAT lain, jadi port forward dari internet tidak sampai.</li>
+</ul>
+<p>Cek IP publik yang terlihat dari internet, lalu bandingkan dengan IP WAN di router. Kalau berbeda, ada NAT di atasnya.</p>
+<pre>
+# MikroTik: IP WAN di router
+/ip address print where interface=ether1
+# MikroTik: IP publik yang terlihat dari luar (fitur cloud)
+/ip cloud set ddns-enabled=yes
+/ip cloud print
+# PC Windows
+curl ifconfig.me
+</pre>
 
 <h3>IPv6 dasar</h3>
 <p>IPv6 panjangnya 128 bit, ditulis dalam delapan grup heksadesimal 16 bit. Nol di depan setiap grup boleh dihapus, dan satu deret grup nol berurutan boleh diganti <code>::</code> sekali saja. Contoh: <code>2001:0db8:0000:0000:0000:0000:0000:0001</code> menjadi <code>2001:db8::1</code>.</p>
@@ -9956,7 +9996,7 @@ interface GigabitEthernet0/0/2
  ipv6 enable
  ipv6 address 2001:db8:10::1/64
  ipv6 address auto link-local
-</pre>`,poin:["Jumlah alamat = 2^(32 - prefix); host valid = jumlah alamat - 2 (kecuali /31 dan /32).","Block size = 256 - nilai mask di oktet menarik; network = kelipatan block size, broadcast = network berikutnya - 1.","Wildcard = 255.255.255.255 - mask; /30 = 0.0.0.3, /27 = 0.0.0.31.","VLSM: urutkan kebutuhan dari terbesar, alokasi dari alamat terendah di kelipatan block size.","Summary 10.1.0.0/24 sampai 10.1.3.0/24 = 10.1.0.0/22; jumlah blok harus pangkat 2 dan sejajar.","/31 (RFC 3021) untuk P2P tanpa boros alamat; /30 jika perangkat lawan tidak mendukung.","Privat RFC 1918: 10/8, 172.16/12, 192.168/16; CGNAT 100.64.0.0/10 (RFC 6598).","IPv6: link-local fe80::/10, LAN wajib /64 untuk SLAAC, pelanggan dapat /56 atau /48 lewat DHCPv6-PD.","IPv6 tidak punya broadcast; ARP diganti Neighbor Discovery (ICMPv6 135/136), RA adalah type 134."],latihan:{paket:"subnet"}},{id:"switching-vlan",judul:"Switching & VLAN",ringkas:"Cara switch belajar MAC, broadcast dan collision domain, VLAN 802.1Q access/trunk/hybrid, inter-VLAN routing, STP/RSTP, LACP, dan kesalahan VLAN yang sering terjadi di Huawei dan MikroTik.",isi:`<h3>Cara kerja switch</h3>
+</pre>`,poin:["Jumlah alamat = 2^(32 - prefix); host valid = jumlah alamat - 2 (kecuali /31 dan /32).","Block size = 256 - nilai mask di oktet menarik; network = kelipatan block size, broadcast = network berikutnya - 1.","Wildcard = 255.255.255.255 - mask; /30 = 0.0.0.3, /27 = 0.0.0.31.","VLSM: urutkan kebutuhan dari terbesar, alokasi dari alamat terendah di kelipatan block size.","Summary 10.1.0.0/24 sampai 10.1.3.0/24 = 10.1.0.0/22; jumlah blok harus pangkat 2 dan sejajar.","/31 (RFC 3021) untuk P2P tanpa boros alamat; /30 jika perangkat lawan tidak mendukung.","Privat RFC 1918: 10.0.0.0\u201310.255.255.255, 172.16.0.0\u2013172.31.255.255, 192.168.0.0\u2013192.168.255.255; CGNAT 100.64.0.0\u2013100.127.255.255 (RFC 6598). Selain itu dan blok khusus = publik (172.32.x.x, 192.169.x.x tetap publik).","IPv6: link-local fe80::/10, LAN wajib /64 untuk SLAAC, pelanggan dapat /56 atau /48 lewat DHCPv6-PD.","IPv6 tidak punya broadcast; ARP diganti Neighbor Discovery (ICMPv6 135/136), RA adalah type 134."],latihan:{paket:"subnet"}},{id:"switching-vlan",judul:"Switching & VLAN",ringkas:"Cara switch belajar MAC, broadcast dan collision domain, VLAN 802.1Q access/trunk/hybrid, inter-VLAN routing, STP/RSTP, LACP, dan kesalahan VLAN yang sering terjadi di Huawei dan MikroTik.",isi:`<h3>Cara kerja switch</h3>
 <p>Switch bekerja di layer 2. Switch meneruskan frame berdasarkan MAC address tujuan dengan bantuan MAC address table (di Cisco disebut CAM table, di MikroTik disebut host table bridge).</p>
 <ol>
 <li><b>Learning</b>: saat frame masuk, switch mencatat MAC asal, port masuk, dan VLAN.</li>
