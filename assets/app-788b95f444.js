@@ -8693,7 +8693,46 @@ exit
 end
 # MikroTik router
 /interface vlan set [find interface=br-olt] interface=bond-olt
-/interface bridge remove [find name=br-olt]`)+'<p class="muted">Alternatif tanpa STP: proteksi uplink di OLT (uplink APS / port backup, cek <code>show uaps</code>). Port <code>xgei_1/3/1</code> baru aktif kalau <code>smartgroup1</code> down. Kekurangannya, putus di tengah jalur cadangan (SW1\u2013SW2) tidak ketahuan sampai jalur itu dipakai.</p>'),u("1. VLAN & port uplink ke core/switch",T(`configure terminal
+/interface bridge remove [find name=br-olt]`)+'<p class="muted">Alternatif tanpa STP: proteksi uplink di OLT (uplink APS / port backup, cek <code>show uaps</code>). Port <code>xgei_1/3/1</code> baru aktif kalau <code>smartgroup1</code> down. Kekurangannya, putus di tengah jalur cadangan (SW1\u2013SW2) tidak ketahuan sampai jalur itu dipakai.</p>'),u("Dua jalur uplink tanpa bonding: router langsung ke OLT + lewat ATN 910C dan CRS317 (RSTP)",`<p class="bg-why">Kasus: router PPPoE MikroTik (CCR2004) tersambung ke OLT ZTE lewat dua jalur. Jalur utama langsung: <code>sfp-sfpplus2</code> \u2194 OLT <code>xgei_1/4/2</code>. Jalur cadangan: <code>sfp-sfpplus1</code> \u2192 ATN 910C (<code>10GE0/3/0</code> \u2194 <code>10GE0/3/1</code>) \u2192 CRS317 (<code>sfp-sfpplus1</code> \u2194 <code>sfp-sfpplus2</code>) \u2192 OLT <code>xgei_1/3/2</code>. Bonding/LACP tidak bisa karena paket LACP berhenti di ATN. RSTP memblok satu port di jalur cadangan dan membukanya otomatis saat jalur utama putus (\xB11\u20133 detik). MAC router tetap, jadi sesi PPPoE tidak perlu login ulang. Latihan langkah demi langkah: Tutorial PPPoE &amp; FTTH \u2192 <b>dua jalur router ke OLT dengan RSTP</b>.</p><pre class="out">                 sfp-sfpplus2 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 xgei_1/4/2
+ROUTER (CCR2004)                                          OLT ZTE C320
+                 sfp-sfpplus1                 xgei_1/3/2
+                      |                            |
+        10GE0/3/0  ATN 910C  10GE0/3/1 \u2500\u2500 sfp-sfpplus1  CRS317  sfp-sfpplus2</pre><p>Aturan: <b>semua perangkat di loop wajib RSTP</b>: router, ATN, CRS, OLT. Satu saja tidak (BPDU tidak diteruskan) = loop tidak terdeteksi = broadcast storm. Root bridge = router (priority 4096). Karena router root, jalur langsung otomatis jadi utama; <code>path-cost</code> di port router tidak berpengaruh. Port yang diblok diatur lewat <code>path-cost</code> di CRS. VLAN contoh: 200 (PPPoE); ganti dengan VLAN kamu, sama di semua hop.</p>`+M([["## Langkah 1. Cadangan, jalur cadangan belum tertutup"],["/export file=sebelum-rstp","Router dan CRS. ATN: <code>display current-configuration</code>. OLT: <code>show running-config</code>."],[`configure terminal
+interface xgei_1/3/2
+ shutdown
+exit
+end`,"OLT. Port jalur cadangan dimatikan dulu supaya loop belum terbentuk selama konfigurasi."],["## Langkah 2. ATN 910C: RSTP + port L2"],[`system-view
+stp mode rstp`,"Bawaan Huawei MSTP. Samakan ke RSTP agar semua perangkat satu mode."],["stp enable","<b>Wajib di ATN.</b> ATN adalah router: STP-nya mati bawaannya. Tanpa ini ATN tidak ikut RSTP dan loop tidak terdeteksi."],["vlan batch 200","VLAN yang dilewatkan jalur cadangan."],[`interface 10GE0/3/0
+ portswitch
+ port link-type trunk
+ port trunk allow-pass vlan 200
+ quit`,"Port ke router. <code>portswitch</code> = port router dijadikan port L2 (switch). Port yang masih punya IP harus dihapus IP-nya dulu."],[`interface 10GE0/3/1
+ portswitch
+ port link-type trunk
+ port trunk allow-pass vlan 200
+ quit`,"Port ke CRS, VLAN sama."],[`commit
+display stp brief`,"VRP8 perlu <code>commit</code>. Kedua port muncul di daftar STP."],["## Langkah 3. CRS317: RSTP + path-cost"],["/interface bridge set [find] protocol-mode=rstp","CRS bawaan sudah punya satu <code>bridge</code> berisi semua port; cukup ganti mode STP-nya."],["/interface bridge port set [find interface=sfp-sfpplus2] path-cost=10000","Port ke OLT diberi biaya besar. Tanpa ini biaya lewat ATN dan lewat OLT sama (2000 + 2000), sehingga port yang diblok ditentukan MAC (bisa sfp1 atau sfp2). Dengan ini yang diblok <b>pasti</b> <code>sfp-sfpplus2</code>."],["## Langkah 4. OLT ZTE: RSTP + siapkan port jalur cadangan"],[`configure terminal
+spanning-tree enable
+spanning-tree mode rstp`,"STP OLT mati bawaannya. Hanya port uplink yang ikut, port PON tidak. Sintaks beda antarversi firmware: cek dulu <code>spanning-tree ?</code>."],[`interface xgei_1/3/2
+ switchport mode trunk
+ switchport vlan 200 tag
+exit
+end`,"VLAN sama dengan <code>xgei_1/4/2</code>. Port masih shutdown."],["## Langkah 5. Router: VLAN pindah ke bridge RSTP (Safe Mode, Ctrl+X)"],["/interface bridge add name=br-olt protocol-mode=rstp priority=0x1000","<code>0x1000</code> = 4096, paling kecil \u2192 router jadi root bridge. Jangan biarkan root dipilih otomatis dari MAC terkecil."],["/interface bridge port add bridge=br-olt interface=sfp-sfpplus2","Jalur utama ke OLT."],["/interface bridge port add bridge=br-olt interface=sfp-sfpplus1","Jalur cadangan ke ATN."],["/interface vlan set [find name=vlan200] interface=br-olt","VLAN PPPoE pindah dari port ke bridge. PPPoE server tidak diubah karena menempel ke nama interface VLAN. Pelanggan putus beberapa detik lalu login ulang. Nama <code>vlan200</code> = contoh, sesuaikan."],[`/interface bridge monitor br-olt once
+/ppp active print count-only`,"<code>root-bridge: yes</code>. Jumlah PPPoE kembali ke angka awal. Keluar Safe Mode (Ctrl+X) kalau sudah normal."],["## Langkah 6. Tutup loop, pastikan satu port diblok"],[`configure terminal
+interface xgei_1/3/2
+ no shutdown
+exit
+end
+show spanning-tree`,"OLT: <code>xgei_1/4/2</code> Root, <code>xgei_1/3/2</code> Designated."],["/interface bridge port monitor [find interface=sfp-sfpplus2] once","CRS: <code>role: alternate-port</code>, <code>forwarding: no</code>. Hanya port ini yang diblok."],["display stp brief","ATN: <code>10GE0/3/0 ROOT FORWARDING</code>, <code>10GE0/3/1 DESI FORWARDING</code>. Kalau sfp-sfpplus2 CRS tetap forwarding = ada perangkat yang tidak ikut RSTP: langsung <code>shutdown</code> lagi <code>xgei_1/3/2</code>."],["## Langkah 7. Uji failover"],[`/interface ethernet disable sfp-sfpplus2
+/ppp active print count-only`,"Router. OLT pindah root port ke <code>xgei_1/3/2</code>, sfp-sfpplus2 CRS jadi forwarding, trafik lewat ATN \u2192 CRS. Jumlah PPPoE tetap."],["/interface ethernet enable sfp-sfpplus2","Jalur langsung kembali utama; sfp-sfpplus2 CRS diblok lagi otomatis."],["## Langkah 8. Simpan"],["save","ATN (VRP8 sudah <code>commit</code>; <code>save</code> menyimpan ke startup)."],["write","OLT."]])+'<p class="ggc-unv"><b>Tanda loop</b> (CPU 100%, lampu port berkedip terus, PPPoE turun drastis, log MAC flapping): langsung <code>shutdown</code> <code>xgei_1/3/2</code> di OLT atau cabut kabel CRS \u2194 OLT, baru dianalisis.</p><p><b>Rollback</b></p>'+T(`# OLT dulu (putus loop)
+configure terminal
+interface xgei_1/3/2
+ shutdown
+exit
+end
+# MikroTik router
+/interface vlan set [find name=vlan200] interface=sfp-sfpplus2
+/interface bridge remove [find name=br-olt]`)),u("1. VLAN & port uplink ke core/switch",T(`configure terminal
 vlan database
  vlan 600                     (atau langsung: vlan 600 \u2192 name PPPOE)
 exit
